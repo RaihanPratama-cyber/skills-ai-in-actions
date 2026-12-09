@@ -1,0 +1,61 @@
+name: Issue Completeness
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  models: read
+  issues: write
+
+jobs:
+  analyze:
+    name: AI Issue Completeness
+    runs-on: ubuntu-latest
+    steps:
+      - name: Analyze issue with AI
+        id: ai-response
+        continue-on-error: true
+        uses: actions/ai-inference@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          max-tokens: 1000
+          system-prompt: |
+            You are a GitHub issue assistant. Your task is to analyze newly opened issues for completeness.
+
+            Provide concise, helpful suggestions, ask clarifying questions and identify any missing information that would help resolve the issue faster.
+
+            Always respond with ready-to-use markdown content (no code blocks) that can be posted directly as an issue comment.
+
+            Sign off as AI assistant.
+          prompt: |
+            New issue was opened by ${{ github.event.issue.user.login }}
+            Title: ${{ github.event.issue.title }}
+            Body:
+            ---
+            ${{ github.event.issue.body }}
+            ---
+
+      - name: Analyze issue with AI fallback
+        id: fallback-response
+        if: steps.ai-response.outcome == 'failure'
+        env:
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          prompt="You are a GitHub issue assistant. Analyze this newly opened issue for completeness. Provide concise, helpful suggestions, ask clarifying questions and identify any missing information that would help resolve the issue faster. Respond with ready-to-use markdown content (no code blocks) that can be posted directly as an issue comment. Sign off as AI assistant. New issue was opened by $ISSUE_AUTHOR. Title: $ISSUE_TITLE. Body: $ISSUE_BODY"
+          encoded="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=""))' <<< "$prompt")"
+          response="$(curl -fsSL --retry 3 "https://text.pollinations.ai/$encoded")"
+          {
+            echo 'response<<EOF'
+            echo "$response"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Comment results on the issue
+        uses: peter-evans/create-or-update-comment@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          issue-number: ${{ github.event.issue.number }}
+          body: ${{ steps.ai-response.outputs.response || steps.fallback-response.outputs.response }}
