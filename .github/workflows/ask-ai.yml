@@ -12,15 +12,28 @@ jobs:
     steps:
       - name: AI Inference
         id: ai-response
+        continue-on-error: true
         uses: actions/ai-inference@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          model: openai/gpt-4o-mini
           prompt: |
             Give me a programming joke.
 
+      - name: AI Inference Fallback
+        id: fallback-response
+        if: steps.ai-response.outcome == 'failure'
+        run: |
+          response="$(curl -fsSL --retry 3 'https://text.pollinations.ai/Give%20me%20a%20programming%20joke')"
+          {
+            echo 'response<<EOF'
+            echo "$response"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
       - name: Display AI Response
+        env:
+          AI_RESPONSE: ${{ steps.ai-response.outputs.response || steps.fallback-response.outputs.response }}
         run: |
           echo "## 🤖 AI Response" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "${{ steps.ai-response.outputs.response }}" >> $GITHUB_STEP_SUMMARY
+          echo "$AI_RESPONSE" >> $GITHUB_STEP_SUMMARY
